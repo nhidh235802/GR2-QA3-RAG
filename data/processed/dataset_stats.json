@@ -1,0 +1,82 @@
+{
+  "ragtruth_qa_train_balanced": {
+    "total": 2978,
+    "by_task": {
+      "QA": {
+        "pos": 1489,
+        "neg": 1489,
+        "total": 2978
+      }
+    }
+  },
+  "ragtruth_qa_train_fast600": {
+    "total": 600,
+    "by_task": {
+      "QA": {
+        "pos": 300,
+        "neg": 300,
+        "total": 600
+      }
+    }
+  },
+  "ragtruth_qa_val": {
+    "total": 179,
+    "by_task": {
+      "QA": {
+        "pos": 57,
+        "neg": 122,
+        "total": 179
+      }
+    }
+  },
+  "ragtruth_qa_test": {
+    "total": 875,
+    "by_task": {
+      "QA": {
+        "pos": 160,
+        "neg": 715,
+        "total": 875
+      }
+    }
+  },
+  "ragtruth_all_train_balanced": {
+    "total": 8950,
+    "by_task": {
+      "Data2txt": {
+        "pos": 1565,
+        "neg": 1565,
+        "total": 3130
+      },
+      "QA": {
+        "pos": 1489,
+        "neg": 1489,
+        "total": 2978
+      },
+      "Summary": {
+        "pos": 1421,
+        "neg": 1421,
+        "total": 2842
+      }
+    }
+  },
+  "ragtruth_all_test": {
+    "total": 2675,
+    "by_task": {
+      "Data2txt": {
+        "pos": 579,
+        "neg": 321,
+        "total": 900
+      },
+      "QA": {
+        "pos": 160,
+        "neg": 715,
+        "total": 875
+      },
+      "Summary": {
+        "pos": 204,
+        "neg": 696,
+        "total": 900
+      }
+    }
+  }
+}

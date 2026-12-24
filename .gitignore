@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project-generated large datasets & Kaggle bundles
+data/processed/*.jsonl
+kaggle_upload_bundle.zip
+results/
+checkpoints/
