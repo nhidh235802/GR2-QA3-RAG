@@ -38,7 +38,11 @@ def load_or_download_multihop_samples(
     else:
         raise ValueError(f"Unsupported dataset_name={dataset_name!r}. Choose hotpotqa, 2wikimultihopqa, or musique.")
 
-    indices = list(range(len(ds)))
+    indices = [
+        i
+        for i in range(len(ds))
+        if ds[i].get("answerable", True) and str(ds[i].get("answer", "")).strip()
+    ]
     rng = random.Random(seed)
     rng.shuffle(indices)
     selected_indices = indices[:max_samples]
