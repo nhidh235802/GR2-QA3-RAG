@@ -62,10 +62,17 @@ Search Query:"""
 
 
 class QA3RAGSystem:
-    def __init__(self, retriever: Any, engine: BaseLLMEngine, verifier: RLSeekVerifier) -> None:
+    def __init__(
+        self,
+        retriever: Any,
+        engine: BaseLLMEngine,
+        verifier: RLSeekVerifier,
+        sufficiency_aware: bool = False,
+    ) -> None:
         self.retriever = retriever
         self.engine = engine
         self.verifier = verifier
+        self.sufficiency_aware = sufficiency_aware
 
     def _generate_answer(self, question: str, chunks: List[DocumentChunk]) -> str:
         passages_str = format_passages_for_prompt(chunks)
@@ -220,7 +227,12 @@ class QA3RAGSystem:
             rounds_used = r_idx
             passages_str = format_passages_for_prompt(chunks)
             draft = self._generate_answer(question, chunks)
-            ver = self.verifier.verify(question, passages_str, draft)
+            ver = self.verifier.verify(
+                question,
+                passages_str,
+                draft,
+                sufficiency_aware=self.sufficiency_aware,
+            )
 
             trace.append(
                 {
@@ -229,6 +241,7 @@ class QA3RAGSystem:
                     "num_passages": len(chunks),
                     "draft_answer": draft,
                     "verifier_status": ver.status,
+                    "is_abstention": ver.is_abstention,
                     "hallucinated_spans": ver.hallucinated_spans,
                     "quotes": ver.quotes,
                 }
@@ -241,17 +254,22 @@ class QA3RAGSystem:
 
             # If contradicted by already retrieved evidence OR last round reached -> revise without further retrieval
             if ver.status == "contradicted" or r_idx == max_rounds:
-                final_answer = self._revise_answer(question, chunks, draft, ver)
-                final_ver = self.verifier.verify(question, passages_str, final_answer)
-                trace.append(
-                    {
-                        "round": r_idx,
-                        "action": "final_revise",
-                        "revised_answer": final_answer,
-                        "verifier_status": final_ver.status,
-                        "hallucinated_spans": final_ver.hallucinated_spans,
-                    }
-                )
+                if ver.is_abstention and len(ver.hallucinated_spans) == 0:
+                    # Clean abstention with zero hallucinations at final round: keep as-is without extra revision call
+                    final_answer = draft
+                    final_ver = ver
+                else:
+                    final_answer = self._revise_answer(question, chunks, draft, ver)
+                    final_ver = self.verifier.verify(question, passages_str, final_answer)
+                    trace.append(
+                        {
+                            "round": r_idx,
+                            "action": "final_revise",
+                            "revised_answer": final_answer,
+                            "verifier_status": final_ver.status,
+                            "hallucinated_spans": final_ver.hallucinated_spans,
+                        }
+                    )
                 break
 
             # Status == "insufficient" and more rounds permitted -> formulate targeted sub-query & retrieve more!
@@ -259,8 +277,12 @@ class QA3RAGSystem:
             new_chunks = self.retriever.retrieve(sub_query, top_k=per_round_k, exclude_ids=seen_ids)
             if not new_chunks:
                 # No new documents exist -> revise conservatively and stop early
-                final_answer = self._revise_answer(question, chunks, draft, ver)
-                final_ver = self.verifier.verify(question, passages_str, final_answer)
+                if ver.is_abstention and len(ver.hallucinated_spans) == 0:
+                    final_answer = draft
+                    final_ver = ver
+                else:
+                    final_answer = self._revise_answer(question, chunks, draft, ver)
+                    final_ver = self.verifier.verify(question, passages_str, final_answer)
                 break
 
             for nc in new_chunks:

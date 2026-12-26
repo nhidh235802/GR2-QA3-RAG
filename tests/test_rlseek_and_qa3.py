@@ -225,6 +225,54 @@ class TestRLSeekAndQA3(unittest.TestCase):
             self.assertEqual(summary["iterative_rag_verifier"]["supporting_passage_recall_pct"], 100.0)
             self.assertEqual(summary["iterative_rag_verifier"]["avg_retrieval_rounds"], 2.0)
 
+    def test_sufficiency_aware_triggers_round2_on_abstention(self) -> None:
+        from src.qa3.pipeline import QA3RAGSystem
+        from src.qa3.retriever import BM25Retriever
+        from src.qa3.verifier import RLSeekVerifier, is_abstention_answer
+
+        self.assertTrue(is_abstention_answer("Passage 1 does not state the city.\nShort Answer: Insufficient information"))
+        self.assertFalse(is_abstention_answer("She graduated from McGill University.\nShort Answer: Montreal"))
+
+        class MockAbstainingEngine(BaseLLMEngine):
+            def generate_chat(self, messages, use_verifier_adapter=False, max_new_tokens=512, temperature=0.2):
+                content = messages[-1]["content"]
+                if use_verifier_adapter:
+                    # Honest abstention contains 0 hallucinated spans -> vanilla RLSeek outputs []
+                    return (
+                        "## Step 1: check answer.\n"
+                        "<quote>'Silent Horizon' is a novel written by author Clara Vance in 2018.</quote>\n"
+                        "No hallucination.\n```json\n{\"hallucination list\": []}\n```"
+                    )
+                if "Search Query:" in content:
+                    return "Clara Vance university biography Montreal"
+                if "McGill University" in content:
+                    return "Clara Vance graduated from McGill University in Montreal.\nShort Answer: Montreal"
+                return "Passage 1 names Clara Vance as author, but city is missing.\nShort Answer: Insufficient information"
+
+        corpus = [
+            DocumentChunk("d1", "Silent Horizon", "'Silent Horizon' is a novel written by author Clara Vance in 2018."),
+            DocumentChunk("d2", "Silent Horizon Reception", "The author won several literary prizes."),
+            DocumentChunk("d3", "Clara Vance Biography", "Clara Vance graduated from McGill University, located in Montreal."),
+        ]
+        q = "Where is the alma mater of the author of 'Silent Horizon'?"
+        retriever = BM25Retriever(corpus)
+        engine = MockAbstainingEngine()
+        verifier = RLSeekVerifier(engine=engine)
+
+        # Vanilla RLSeek stops at round 1 because abstention has 0 hallucinated spans
+        sys_vanilla = QA3RAGSystem(retriever=retriever, engine=engine, verifier=verifier, sufficiency_aware=False)
+        res_van = sys_vanilla.run_iterative_rag_with_verifier(q, top_k=2, per_round_k=1, max_rounds=3)
+        self.assertEqual(res_van["retrieval_rounds"], 1)
+        self.assertIn("Insufficient information", res_van["final_answer"])
+
+        # Sufficiency-Aware RLSeek marks honest abstention as 'insufficient' -> retrieves d3 in Round 2 -> answers Montreal!
+        sys_suff = QA3RAGSystem(retriever=retriever, engine=engine, verifier=verifier, sufficiency_aware=True)
+        res_suff = sys_suff.run_iterative_rag_with_verifier(q, top_k=2, per_round_k=1, max_rounds=3)
+        self.assertEqual(res_suff["retrieval_rounds"], 2)
+        self.assertIn("Montreal", res_suff["final_answer"])
+        self.assertEqual(res_suff["trace"][0]["verifier_status"], "insufficient")
+        self.assertTrue(res_suff["trace"][0]["is_abstention"])
+
 
 if __name__ == "__main__":
     unittest.main()

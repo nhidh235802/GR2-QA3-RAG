@@ -54,6 +54,32 @@ class VerificationResult:
     quote_stats: Dict[str, float]
     reasoning_summary: str
     raw_output: str
+    is_abstention: bool = False
+
+
+_ABSTENTION_PATTERNS = (
+    "insufficient information",
+    "not enough information",
+    "cannot be determined",
+    "cannot determine",
+    "unable to determine",
+    "unable to answer",
+    "no information provided",
+    "not provided in the passages",
+    "not mentioned in the passages",
+    "does not provide enough information",
+    "do not provide enough information",
+)
+
+
+def is_abstention_answer(draft_answer: str) -> bool:
+    """Detect whether the generator's draft answer honestly abstains due to missing evidence."""
+    if not draft_answer or not draft_answer.strip():
+        return True
+    low = draft_answer.lower()
+    m = re.search(r"short answer\s*:\s*(.+)", low)
+    target = m.group(1).strip() if m else low
+    return any(pat in target for pat in _ABSTENTION_PATTERNS)
 
 
 def classify_verification_status(raw_cot: str, hallucinated_spans: List[str]) -> str:
@@ -81,7 +107,13 @@ class RLSeekVerifier:
         self.engine = engine
         self.temperature = temperature
 
-    def verify(self, question: str, formatted_passages: str, draft_answer: str) -> VerificationResult:
+    def verify(
+        self,
+        question: str,
+        formatted_passages: str,
+        draft_answer: str,
+        sufficiency_aware: bool = False,
+    ) -> VerificationResult:
         messages = build_chat_messages(
             task_type="QA",
             reference=formatted_passages,
@@ -104,6 +136,16 @@ class RLSeekVerifier:
         quotes = [q.strip() for q in _QUOTE_RE.findall(raw_out) if q.strip()]
         quote_stats = calculate_quotation_penalty(raw_out, formatted_passages)
         status = classify_verification_status(raw_out, halu_spans)
+        abstained = is_abstention_answer(draft_answer)
+
+        # Sufficiency-Aware post-generation verification (combining RLSeek + SURE-RAG):
+        # An honest abstention ("Insufficient information") has 0 hallucinated spans, so vanilla RLSeek
+        # would label it "supported" and stop at round 1. In sufficiency-aware mode, mark it "insufficient"
+        # so Iterative RAG triggers targeted follow-up retrieval for the missing hop!
+        is_supported = len(halu_spans) == 0
+        if sufficiency_aware and is_supported and abstained:
+            status = "insufficient"
+            is_supported = False
 
         # Keep concise reasoning lines (excluding final JSON) to guide revision or query reformulation
         reasoning_lines = []
@@ -113,13 +155,17 @@ class RLSeekVerifier:
             if line.strip():
                 reasoning_lines.append(line.strip())
         reasoning_summary = "\n".join(reasoning_lines[-8:])
+        if sufficiency_aware and abstained and len(halu_spans) == 0:
+            note = "[Sufficiency Check] The draft answer reported insufficient information; retrieve missing bridge/target facts."
+            reasoning_summary = f"{reasoning_summary}\n{note}".strip()
 
         return VerificationResult(
-            is_supported=(len(halu_spans) == 0),
+            is_supported=is_supported,
             status=status,
             hallucinated_spans=halu_spans,
             quotes=quotes,
             quote_stats=quote_stats,
             reasoning_summary=reasoning_summary,
             raw_output=raw_out,
+            is_abstention=abstained,
         )
