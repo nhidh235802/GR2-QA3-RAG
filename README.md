@@ -1,8 +1,24 @@
 # GR2-QA3-RAG: Nghiên cứu Kiểm chứng Bằng chứng trong Retrieval-Augmented Generation
 
-Repo phục vụ học phần **Graduation Research 2 (Đề tài QA3)**, bao gồm hai phần nối tiếp nhau:
-1. **Phần 1 – Tái hiện bài báo RLSeek (ACL 2026)** (*Evidence-Grounded Reasoning for RAG Hallucination Detection*) bằng mô hình **`Qwen/Qwen2.5-7B-Instruct` + `4-bit QLoRA` + `GRPO`** trên phần cứng **Kaggle Free (`2x GPU T4`)**.
-2. **Phần 2 – Triển khai Hệ thống QA3**: Tích hợp bộ **RLSeek-7B Verifier** vào pipeline hỏi đáp nhiều bước (Multi-hop QA) để so sánh công bằng **3 cấu hình** (`Standard RAG`, `RAG + Verifier`, `Iterative RAG + Verifier`) trên **6 tiêu chí đánh giá**.
+Kho mã nguồn phục vụ học phần **Graduation Research 2 (Đề tài QA3)**, gồm hai phần nối tiếp:
+
+1. **Tái hiện RLSeek (ACL 2026)** (*Evidence-Grounded Reasoning for RAG Hallucination Detection*): Huấn luyện bộ phát hiện hallucination mức span dựa trên `Qwen/Qwen2.5-7B-Instruct` với **QLoRA + GRPO** và hàm phạt trích dẫn nguyên văn bằng **Suffix Automaton (LCS)**.
+2. **Hệ thống QA3 (Evidence-Verified Iterative RAG)**: Tích hợp bộ **RLSeek-7B Verifier** làm bước hậu kiểm độc lập sau khi sinh câu trả lời trên bài toán hỏi đáp nhiều bước (*HotpotQA, 2WikiMultiHopQA, MuSiQue*).
+
+---
+
+## Các cấu hình thực nghiệm chính
+
+- **`Standard RAG`**: Truy xuất 1 lượt $\rightarrow$ Sinh câu trả lời (kèm cấu hình đối chứng ngân sách tài liệu `top_k=6`).
+- **`RAG + Verifier`**: Truy xuất $\rightarrow$ Sinh câu trả lời $\rightarrow$ RLSeek Verifier hậu kiểm kèm trích dẫn `<quote>` $\rightarrow$ Sửa hoặc lược bỏ phần thiếu căn cứ.
+- **`Iterative RAG + Verifier`**: Kết hợp RLSeek với kiểm tra **tính đầy đủ của bằng chứng (`Sufficiency-Aware`)** — khi thiếu dữ kiện hoặc câu trả lời nháp chưa đủ thông tin, hệ thống tạo `sub-query` để truy xuất bổ sung trước khi trả lời và kiểm chứng lại.
+
+---
+
+## Tiêu chí đánh giá
+
+- **RLSeek (trên `RAGTruth-QA`)**: Span-level P/R/F1, Sample-level P/R/F1, FNR/FPR, Valid Quote (%) và LCS Overlap (%).
+- **QA3 RAG (trên Multi-hop QA)**: Answer EM/F1, Hallucination Rate, Faithfulness, Evidence Attribution (Valid Quote %, LCS Overlap %, Supporting Passage Recall), Số vòng truy xuất và Latency.
 
 ---
 
@@ -12,24 +28,21 @@ Repo phục vụ học phần **Graduation Research 2 (Đề tài QA3)**, bao g�
 GR2-QA3-RAG/
 ├── src/
 │   ├── rlseek/
-│   │   ├── prompts.py          # Prompt chuẩn bài báo RLSeek (Appendix B: CoT thường vs CoT-Seek có <quote>)
-│   │   ├── reward.py           # Hàm thưởng Span-F1 + Suffix Automaton LCS Quotation Penalty + TRL wrapper
-│   │   └── evaluate.py         # Đo Dataset-level Span-F1, Sample-level F1/FNR/FPR, Valid Quote % & LCS Overlap %
+│   │   ├── prompts.py          # Prompt CoT và CoT-Seek (có <quote>)
+│   │   ├── reward.py           # Hàm thưởng Span-F1 và phạt trích dẫn LCS (Suffix Automaton)
+│   │   └── evaluate.py         # Đánh giá Span-F1, Sample-F1, FNR/FPR và hành vi trích dẫn
 │   └── qa3/
-│       ├── retriever.py        # BM25Retriever & DenseRetriever (BAAI/bge-base-en-v1.5)
-│       ├── models.py           # Engine dùng chung Qwen2.5-7B-Instruct (bật/tắt PEFT Adapter cho Verifier/Generator)
-│       ├── verifier.py         # RLSeekVerifier + phân loại Supported / Contradicted / Insufficient
-│       ├── pipeline.py         # 3 cấu hình: Standard RAG, RAG + Verifier, Iterative RAG + Verifier
-│       └── metrics.py          # 6 tiêu chí đánh giá QA3 (EM/F1, Hallucination Rate, Faithfulness, Attribution, Rounds, Latency)
+│       ├── retriever.py        # BM25Retriever và DenseRetriever (BAAI/bge-base-en-v1.5)
+│       ├── models.py           # Engine dùng chung Qwen2.5-7B-Instruct (bật/tắt PEFT Adapter)
+│       ├── verifier.py         # RLSeekVerifier (hỗ trợ nhãn Supported / Contradicted / Insufficient)
+│       ├── pipeline.py         # Pipeline Standard RAG, RAG + Verifier và Iterative RAG + Verifier
+│       └── metrics.py          # Tổng hợp 6 tiêu chí đánh giá QA3
 ├── scripts/
-│   ├── prepare_ragtruth_data.py # Chuyển đổi RAGTruth gốc sang các tập JSONL chuẩn RLSeek
-│   ├── prepare_multihop_qa.py   # Tải & chuẩn hóa HotpotQA / 2WikiMultiHopQA / MuSiQue
-│   └── package_for_kaggle.py    # Nén src + scripts + data/processed thành kaggle_upload_bundle.zip
-├── notebooks/
-│   ├── 01_rlseek_baseline_eval_kaggle.ipynb     # Bước 1 trên Kaggle: So sánh Qwen2.5-7B CoT vs CoT-Seek (chưa RL)
-│   ├── 02_rlseek_grpo_qlora_7b_kaggle.ipynb     # Bước 2 trên Kaggle: Fine-tune Qwen2.5-7B QLoRA với GRPO + RLSeek Reward
-│   └── 03_qa3_rag_experiments_kaggle.ipynb      # Bước 3 trên Kaggle: Chạy 3 cấu hình QA3 RAG trên Multi-hop QA
+│   ├── prepare_ragtruth_data.py
+│   └── prepare_multihop_qa.py
+├── notebooks/                  # Các notebook thực nghiệm RLSeek và QA3
+├── results/                    # Kết quả baseline, adapter và log đánh giá
 ├── tests/
-│   └── test_rlseek_and_qa3.py   # Bộ kiểm thử tự động toàn bộ thuật toán & pipeline
+│   └── test_rlseek_and_qa3.py  # Kiểm thử đơn vị cho RLSeek và QA3
 └── requirements.txt
 ```
