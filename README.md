@@ -33,22 +33,3 @@ GR2-QA3-RAG/
 │   └── test_rlseek_and_qa3.py   # Bộ kiểm thử tự động toàn bộ thuật toán & pipeline
 └── requirements.txt
 ```
-
----
-
-## Hướng dẫn chạy trên máy Local & Kaggle Free (2x GPU T4)
-
-### 1. Tại máy Local (Chuẩn bị dữ liệu & Đóng gói)
-```powershell
-python scripts/prepare_ragtruth_data.py
-python scripts/package_for_kaggle.py
-python -m unittest discover -s tests -v
-```
-Sau khi chạy xong, bạn sẽ có file `kaggle_upload_bundle.zip` ngay tại thư mục gốc để upload 1 lần duy nhất lên **Kaggle Datasets** (ví dụ đặt tên dataset là `gr2-qa3-rag-bundle`).
-
-### 2. Trên Kaggle (Bật `Accelerator: GPU T4 x2` và `Internet: On`)
-1. **Chạy `notebooks/01_rlseek_baseline_eval_kaggle.ipynb`**: Thu bảng kết quả đối chứng khi chưa có RL (`CoT` vs `CoT-Seek`).
-2. **Chạy `notebooks/02_rlseek_grpo_qlora_7b_kaggle.ipynb`**:
-   - Lần 1: để `EXPERIMENT_MODE = "rlseek"` (có phạt trích dẫn LCS) $\rightarrow$ thu được adapter `rlseek_7b_qlora_rlseek.zip` và bảng điểm test.
-   - Lần 2 (Ablation đối chứng): đổi `EXPERIMENT_MODE = "grpo_no_penalty"` $\rightarrow$ chứng minh vai trò của hàm phạt trích dẫn giống Bảng 4 bài báo.
-3. **Chạy `notebooks/03_qa3_rag_experiments_kaggle.ipynb`**: Gắn thêm file adapter `rlseek_7b_qlora_rlseek.zip` vào Input của Kaggle để chạy so sánh 3 cấu hình QA3 RAG trên `HotpotQA` / `2WikiMultiHopQA`.
